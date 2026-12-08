@@ -64,8 +64,8 @@ async def test_rest_multiple_types(
         expected = [
             float(item["price"]["value"])
             for item in payload[stream]
-            if datetime.fromisoformat(item["start"]) < day_end
-            and datetime.fromisoformat(item["end"]) > day_start
+            if datetime.fromisoformat(item["start"]).astimezone(UTC) < day_end
+            and datetime.fromisoformat(item["end"]).astimezone(UTC) > day_start
         ]
         prices = result[price_type]
         assert len(prices.prices) == count
