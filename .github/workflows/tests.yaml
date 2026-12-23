@@ -46,6 +46,34 @@ jobs:
       - name: 🏗 Build package
         if: matrix.python == env.DEFAULT_PYTHON
         run: uv build --no-sources
+      - name: Test installed wheel
+        if: matrix.python == env.DEFAULT_PYTHON
+        env:
+          UV_PYTHON: ${{ matrix.python }}
+        run: |
+          wheel=$(realpath dist/*.whl)
+          project="$PWD/pyproject.toml"
+          cd "$RUNNER_TEMP"
+          uv venv --python "$UV_PYTHON" wheel-check
+          uv pip install --python wheel-check/bin/python "$wheel"
+          uv pip check --python wheel-check/bin/python
+          wheel-check/bin/python -I - "$project" <<'PY'
+          import sys
+          import tomllib
+          from importlib import import_module, metadata
+
+          with open(sys.argv[1], "rb") as file:
+              project = tomllib.load(file)["project"]
+          name = project["name"]
+          import_module(name.replace("-", "_"))
+          installed = metadata.metadata(name)
+          assert installed["Version"] == project["version"]
+
+          def constraints(value):
+              return {part.strip() for part in value.split(",")}
+
+          assert constraints(installed["Requires-Python"]) == constraints(project["requires-python"])
+          PY
       - name: ⬆️ Upload coverage artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
