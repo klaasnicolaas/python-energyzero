@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   validate:
-    name: Verify
+    name: Check PR labels
     runs-on: ubuntu-latest
     permissions:
       pull-requests: read
