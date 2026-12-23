@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING, cast
 from unittest.mock import patch
 
 import pytest
-from aiohttp import ClientError, ClientResponse, ClientSession
+from aiohttp import ClientError, ClientSession
+from aiohttp.web import BaseRequest
 from aresponses import Response, ResponsesMockServer
 
 from energyzero import EnergyZero
@@ -110,7 +111,7 @@ async def test_graphql_internal_session(aresponses: ResponsesMockServer) -> None
 async def test_rest_timeout(aresponses: ResponsesMockServer) -> None:
     """Test REST client timeout handling."""
 
-    async def response_handler(_: ClientResponse) -> Response:
+    async def response_handler(_: BaseRequest) -> Response:
         await asyncio.sleep(0.2)
         return aresponses.Response(body="Goodmorning!")
 
@@ -130,7 +131,7 @@ async def test_rest_timeout(aresponses: ResponsesMockServer) -> None:
 async def test_graphql_timeout(aresponses: ResponsesMockServer) -> None:
     """Test GraphQL client timeout handling."""
 
-    async def response_handler(_: ClientResponse) -> Response:
+    async def response_handler(_: BaseRequest) -> Response:
         await asyncio.sleep(0.2)
         return aresponses.Response(body="Goodmorning!")
 
