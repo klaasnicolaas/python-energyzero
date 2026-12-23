@@ -55,6 +55,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: release
     needs: release
+    permissions: {}
     steps:
       - uses: myConsciousness/bluesky-post@2d132869a6a51dea18183a26984a09f67744417e # v6
         with:

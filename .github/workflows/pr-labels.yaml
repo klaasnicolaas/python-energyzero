@@ -22,7 +22,7 @@ jobs:
       pull-requests: read
     steps:
       - name: 🏷 Verify PR has a valid label
-        uses: klaasnicolaas/action-pr-labels@0592ae529e5c014a147d871b0a0405f927306f20 # v2.1.2
+        uses: klaasnicolaas/action-pr-labels@d9167db247c8e0a7909b45503ec356b0fe77e913 # v3.1.1
         with:
           valid-labels: >-
             breaking-change, bugfix, documentation, enhancement, sync,
