@@ -74,6 +74,19 @@ jobs:
 
           assert constraints(installed["Requires-Python"]) == constraints(project["requires-python"])
           PY
+      - name: Test minimum runtime dependencies
+        if: matrix.python == env.DEFAULT_PYTHON
+        env:
+          UV_PYTHON: ${{ matrix.python }}
+        run: |
+          python="$RUNNER_TEMP/lowest/bin/python"
+          uv venv --python "$UV_PYTHON" "$RUNNER_TEMP/lowest"
+          uv pip install --python "$python" --group dev
+          # Re-resolve runtime requirements even when test tools installed newer versions.
+          uv pip install --python "$python" --upgrade --resolution lowest-direct \
+            -r pyproject.toml --all-extras dist/*.whl
+          uv pip check --python "$python"
+          "$python" -m pytest --no-cov tests
       - name: ⬆️ Upload coverage artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
