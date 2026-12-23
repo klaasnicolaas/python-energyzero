@@ -88,7 +88,8 @@ repos:
         name: 🆎 Static type checking using ty
         language: system
         types: [python]
-        entry: uv run ty check
+        entry: uv run ty check examples src tests
+        pass_filenames: false
       - id: no-commit-to-branch
         name: 🛑 Don't commit to main branch
         language: system
