@@ -2,14 +2,7 @@
   "name": "${containerWorkspaceFolderBasename}",
   "image": "mcr.microsoft.com/devcontainers/python:3.14",
   "features": {
-    "ghcr.io/devcontainers/features/git:1": {},
     "ghcr.io/devcontainers/features/github-cli:1": {},
-    "ghcr.io/devcontainers/features/python:1": {
-      "installTools": false
-    },
-    "ghcr.io/devcontainers/features/common-utils:2": {
-      "installOhMyZsh": true
-    },
     "ghcr.io/devcontainers-extra/features/uv:1": {},
     "ghcr.io/devcontainers-extra/features/zsh-plugins:0": {
       "plugins": "git zsh-autosuggestions zsh-syntax-highlighting zsh-completions",
@@ -24,6 +17,7 @@
         "GitHub.vscode-github-actions",
         "GitHub.vscode-pull-request-github",
         "Tyriar.sort-lines",
+        "astral-sh.ty",
         "charliermarsh.ruff",
         "esbenp.prettier-vscode",
         "mhutchie.git-graph",
@@ -35,19 +29,15 @@
       "settings": {
         "[python]": {
           "editor.defaultFormatter": "charliermarsh.ruff",
+          "editor.formatOnSave": true,
           "editor.codeActionsOnSave": {
-            "source.fixAll": true,
-            "source.organizeImports": true
+            "source.fixAll.ruff": "explicit",
+            "source.organizeImports.ruff": "explicit"
           }
         },
         "ruff.importStrategy": "fromEnvironment",
-        "ruff.interpreter": [".venv/bin/python"],
-        "python.analysis.extraPaths": ["${workspaceFolder}/src"],
-        "python.defaultInterpreterPath": ".venv/bin/python",
-        "python.formatting.provider": "ruff",
-        "python.linting.enabled": true,
-        "python.linting.mypyEnabled": true,
-        "python.linting.pylintEnabled": false,
+        "ty.importStrategy": "fromEnvironment",
+        "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
         "python.testing.cwd": "${workspaceFolder}",
         "python.testing.pytestEnabled": true,
         "python.testing.pytestArgs": ["--cov-report=xml"],
@@ -61,6 +51,5 @@
     }
   },
   "postCreateCommand": "uv sync --locked",
-  "onCreateCommand": "",
   "remoteUser": "vscode"
 }
