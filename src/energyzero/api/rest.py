@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import socket
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from importlib import metadata
 from typing import TYPE_CHECKING, Any, overload
@@ -37,9 +37,6 @@ class RESTClient:
     session: ClientSession | None = None
 
     _close_session: bool = False
-    _previous_gas_day: dict[date, dict[str, Any]] = field(
-        default_factory=dict, init=False, repr=False, compare=False
-    )
 
     async def _request(
         self,
@@ -358,9 +355,7 @@ class RESTClient:
 
         local_tz = local_tz or self._get_local_timezone()
         midnight = datetime.combine(start_date, time.min, local_tz).astimezone(UTC)
-        previous_date = start_date - timedelta(days=1)
-        previous = self._previous_gas_day.get(previous_date)
-        complete = True
+        previous: dict[str, Any] | None = None
         results: dict[PriceType, EnergyPrices] = {}
         for requested_type in requested_types:
             filtered_data = self._filter_data_for_local_date(
@@ -381,29 +376,25 @@ class RESTClient:
             if first > midnight:
                 if previous is None:
                     try:
-                        previous = await self._request_gas_day(previous_date) or {}
+                        previous = (
+                            await self._request_gas_day(start_date - timedelta(days=1))
+                            or {}
+                        )
                     except (EnergyZeroNoDataError, EnergyZeroConnectionError):
                         # A failed supplemental lookup must not discard today's prices.
                         previous = {}
-                matching = [
+                filtered_data[stream] = [
                     block
                     for block in previous.get(stream, [])
                     if _parse_datetime_str(block["start"])
                     <= midnight
                     < _parse_datetime_str(block["end"])
                     <= first
-                ]
-                if not matching:
-                    complete = False
-                filtered_data[stream] = matching + blocks
+                ] + blocks
 
             results[requested_type] = EnergyPrices.from_rest_dict(
                 filtered_data, requested_type
             )
-
-        # Keep just one supplemental day and retry incomplete lookups on the next poll.
-        if previous is not None:
-            self._previous_gas_day = {previous_date: previous} if complete else {}
 
         return results[price_type] if isinstance(price_type, PriceType) else results
 
