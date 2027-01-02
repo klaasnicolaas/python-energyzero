@@ -266,6 +266,17 @@ class RESTClient:
 
         return results[price_type] if isinstance(price_type, PriceType) else results
 
+    async def _request_gas_day(self, day: date) -> dict[str, Any]:
+        """Request all gas price streams for one date."""
+        return await self._request(
+            "public/v1/prices",
+            params={
+                "energyType": "ENERGY_TYPE_GAS",
+                "date": day.strftime("%d-%m-%Y"),
+                "interval": "INTERVAL_DAY",
+            },
+        )
+
     @overload
     async def get_gas_prices(  # pylint: disable=too-many-arguments
         self,
@@ -311,7 +322,8 @@ class RESTClient:
         Iterable input always returns a mapping, even for one type. Duplicates
         appear once, in first-requested order. Empty iterables raise ValueError
         before any request. Invalid values raise TypeError before any request.
-        All requested types use one backend request.
+        All types share the same requests. REST may also fetch the previous
+        day to cover local midnight.
 
         Args:
         ----
@@ -336,22 +348,14 @@ class RESTClient:
             msg = "REST API supports single-day requests. Use identical dates."
             raise ValueError(msg)
 
-        date_str = start_date.strftime("%d-%m-%Y")
-
-        data = await self._request(
-            "public/v1/prices",
-            params={
-                "energyType": "ENERGY_TYPE_GAS",
-                "date": date_str,
-                "interval": "INTERVAL_DAY",
-            },
-        )
-
+        data = await self._request_gas_day(start_date)
         if not data or len(data.get("base", [])) == 0:
             msg = "No gas prices found for this period."
             raise EnergyZeroNoDataError(message=msg)
 
         local_tz = local_tz or self._get_local_timezone()
+        midnight = datetime.combine(start_date, time.min, local_tz).astimezone(UTC)
+        previous: dict[str, Any] | None = None
         results: dict[PriceType, EnergyPrices] = {}
         for requested_type in requested_types:
             filtered_data = self._filter_data_for_local_date(
@@ -361,13 +365,36 @@ class RESTClient:
                 local_tz,
             )
 
-            prices = EnergyPrices.from_rest_dict(filtered_data, requested_type)
-
-            if len(prices.prices) == 0:
+            # Some responses start at the gas day boundary instead of midnight.
+            stream = REST_PRICE_STREAMS[requested_type]
+            blocks = filtered_data[stream]
+            if not blocks:
                 msg = f"No gas prices found for {start_date}"
                 raise EnergyZeroNoDataError(message=msg)
 
-            results[requested_type] = prices
+            first = min(_parse_datetime_str(block["start"]) for block in blocks)
+            if first > midnight:
+                if previous is None:
+                    try:
+                        previous = (
+                            await self._request_gas_day(start_date - timedelta(days=1))
+                            or {}
+                        )
+                    except (EnergyZeroNoDataError, EnergyZeroConnectionError):
+                        # A failed supplemental lookup must not discard today's prices.
+                        previous = {}
+                filtered_data[stream] = [
+                    block
+                    for block in previous.get(stream, [])
+                    if _parse_datetime_str(block["start"])
+                    <= midnight
+                    < _parse_datetime_str(block["end"])
+                    <= first
+                ] + blocks
+
+            results[requested_type] = EnergyPrices.from_rest_dict(
+                filtered_data, requested_type
+            )
 
         return results[price_type] if isinstance(price_type, PriceType) else results
 

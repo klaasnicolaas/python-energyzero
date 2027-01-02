@@ -7,7 +7,14 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from energyzero import EnergyPrices, EnergyZero, Interval, PriceType
+from energyzero import (
+    EnergyPrices,
+    EnergyZero,
+    EnergyZeroConnectionError,
+    EnergyZeroNoDataError,
+    Interval,
+    PriceType,
+)
 from energyzero.models import REST_PRICE_STREAMS
 
 from . import load_fixtures
@@ -33,11 +40,14 @@ async def test_gas_calendar_day_overlap(
     """Keep yesterday's still-valid gas block, including after a fresh start."""
     payload = json.loads(load_fixtures("rest/gas_day_response.json"))
     tz = ZoneInfo(timezone)
-    with patch.object(energyzero_client._client, "_request", return_value=payload):
+    with patch.object(
+        energyzero_client._client, "_request", return_value=payload
+    ) as request:
         prices = await energyzero_client.get_gas_prices(
             date(2025, 12, 17), price_type=price_type, local_tz=tz
         )
 
+    request.assert_awaited_once()
     stream = payload[REST_PRICE_STREAMS[price_type]]
     midnight = datetime(2025, 12, 17, tzinfo=tz).astimezone(UTC)
     expected = float(stream[midnight_block]["price"]["value"])
@@ -60,8 +70,9 @@ async def test_gas_calendar_day_overlap(
         pytest.param(date(2025, 10, 26), 25, id="autumn-transition"),
     ],
 )
+@pytest.mark.parametrize("split", [False, True], ids=["combined", "separate"])
 async def test_gas_day_boundaries(
-    energyzero_client: EnergyZero, day: date, hours: int
+    energyzero_client: EnergyZero, day: date, hours: int, *, split: bool
 ) -> None:
     """Use the API's UTC validity ranges across both clock changes."""
     tz = ZoneInfo("Europe/Amsterdam")
@@ -81,8 +92,13 @@ async def test_gas_day_boundaries(
             "price": {"value": "0.5"},
         },
     ]
-    payload = dict.fromkeys(REST_PRICE_STREAMS.values(), blocks)
-    with patch.object(energyzero_client._client, "_request", return_value=payload):
+    responses = [
+        {key: [block] for key in REST_PRICE_STREAMS.values()}
+        for block in reversed(blocks)
+    ]
+    if not split:
+        responses = [dict.fromkeys(REST_PRICE_STREAMS.values(), blocks)]
+    with patch.object(energyzero_client._client, "_request", side_effect=responses):
         prices = await energyzero_client.get_gas_prices(day, local_tz=tz)
 
     assert end - start == timedelta(hours=hours)
@@ -151,3 +167,55 @@ async def test_electricity_calendar_day_across_dst(
     assert prices.price_at_time(end - step) == 0.2
     assert prices.price_at_time(end) is None
     assert prices.average_price == pytest.approx(0.2)
+
+
+async def test_single_block_gas_responses(energyzero_client: EnergyZero) -> None:
+    """Share one previous-day lookup across streams and ignore duplicate blocks."""
+    payload = json.loads(load_fixtures("rest/gas_day_response.json"))
+    today = {key: payload[key][1:2] for key in REST_PRICE_STREAMS.values()}
+    with patch.object(
+        energyzero_client._client, "_request", side_effect=[today, payload]
+    ) as request:
+        results = await energyzero_client.get_gas_prices(
+            date(2025, 12, 17),
+            price_type=list(PriceType),
+            local_tz=ZoneInfo("Europe/Amsterdam"),
+        )
+
+    assert [call.kwargs["params"]["date"] for call in request.await_args_list] == [
+        "17-12-2025",
+        "16-12-2025",
+    ]
+    for price_type, prices in results.items():
+        previous, current, _ = payload[REST_PRICE_STREAMS[price_type]]
+        before = float(previous["price"]["value"])
+        after = float(current["price"]["value"])
+        assert (
+            prices.price_at_time(datetime(2025, 12, 16, 23, 45, tzinfo=UTC)) == before
+        )
+        assert prices.price_at_time(datetime(2025, 12, 17, 5, tzinfo=UTC)) == after
+        assert prices.average_price == pytest.approx((before + after) / 2)
+        assert len(prices.prices) == 2
+
+
+@pytest.mark.parametrize(
+    "fallback", [EnergyZeroNoDataError(), EnergyZeroConnectionError(), {}]
+)
+async def test_missing_previous_gas_day(
+    energyzero_client: EnergyZero, fallback: Exception | dict
+) -> None:
+    """Keep the new price without extending it backwards if yesterday is unavailable."""
+    payload = json.loads(load_fixtures("rest/gas_day_response.json"))
+    today = {key: payload[key][1:2] for key in REST_PRICE_STREAMS.values()}
+    with patch.object(
+        energyzero_client._client, "_request", side_effect=[today, fallback]
+    ) as request:
+        results = await energyzero_client.get_gas_prices(
+            date(2025, 12, 17),
+            price_type=list(PriceType),
+            local_tz=ZoneInfo("Europe/Amsterdam"),
+        )
+    assert request.await_count == 2
+    for prices in results.values():
+        assert prices.price_at_time(datetime(2025, 12, 17, 4, 59, tzinfo=UTC)) is None
+        assert prices.price_at_time(datetime(2025, 12, 17, 5, tzinfo=UTC)) is not None

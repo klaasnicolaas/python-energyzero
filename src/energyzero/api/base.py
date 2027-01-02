@@ -124,7 +124,8 @@ class EnergyZeroAPIProtocol(Protocol):
         Iterable input always returns a mapping, even for one type. Duplicates
         appear once, in first-requested order. Empty iterables raise ValueError
         before any request. Invalid values raise TypeError before any request.
-        All requested types use one backend request.
+        All types share the same requests. REST may also fetch the previous
+        day to cover local midnight.
 
         Args:
         ----

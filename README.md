@@ -105,8 +105,9 @@ You can retrieve both electricity and gas pricing data using this package. With 
 - Single date per call; `end_date` must equal `start_date` if provided.
 - The API may return a wider window. The client retains complete price blocks
   overlapping the requested local calendar day, preserving their validity ranges.
-  A gas request can therefore include both the previous gas day's price (valid
-  until 06:00 in Europe/Amsterdam) and the price starting that morning.
+  If gas prices start after local midnight, the client requests the previous
+  day once to include the price still valid at midnight. If that lookup fails
+  or has no matching block, the earlier hours remain unknown.
 
 **GraphQL (optional)**
 - `APIBackend.GRAPHQL` — GraphQL endpoint with multi-day ranges and extended metadata (`TimeRange`, averages).
@@ -174,8 +175,8 @@ Returns gas prices in **EUR/m³**.
 
 ### Retrieving multiple price types
 
-Retrieve multiple price types with **one HTTP request per method call**, on either
-backend. Pass an iterable of `PriceType` values to the existing `price_type` parameter
+All selected price types share the same HTTP requests, including any previous-day
+lookup for REST gas prices. Pass an iterable of `PriceType` values to the existing `price_type` parameter
 of `get_electricity_prices()` or `get_gas_prices()`. This returns
 `dict[PriceType, EnergyPrices]`, even when the iterable contains only one type.
 Passing a single `PriceType` still returns one `EnergyPrices` object. Type
