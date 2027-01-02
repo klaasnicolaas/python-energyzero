@@ -208,14 +208,58 @@ async def test_missing_previous_gas_day(
     payload = json.loads(load_fixtures("rest/gas_day_response.json"))
     today = {key: payload[key][1:2] for key in REST_PRICE_STREAMS.values()}
     with patch.object(
-        energyzero_client._client, "_request", side_effect=[today, fallback]
+        energyzero_client._client,
+        "_request",
+        side_effect=[today, fallback, today, payload],
     ) as request:
         results = await energyzero_client.get_gas_prices(
             date(2025, 12, 17),
             price_type=list(PriceType),
             local_tz=ZoneInfo("Europe/Amsterdam"),
         )
-    assert request.await_count == 2
+        recovered = await energyzero_client.get_gas_prices(
+            date(2025, 12, 17), local_tz=ZoneInfo("Europe/Amsterdam")
+        )
+    assert request.await_count == 4
+    assert (
+        recovered.price_at_time(datetime(2025, 12, 17, 4, 59, tzinfo=UTC)) is not None
+    )
     for prices in results.values():
         assert prices.price_at_time(datetime(2025, 12, 17, 4, 59, tzinfo=UTC)) is None
         assert prices.price_at_time(datetime(2025, 12, 17, 5, tzinfo=UTC)) is not None
+
+
+async def test_previous_gas_day_cache(energyzero_client: EnergyZero) -> None:
+    """Only reuse the supplemental response while polling the same day."""
+    payload = json.loads(load_fixtures("rest/gas_day_response.json"))
+    yesterday, today, tomorrow = [
+        {key: [payload[key][index]] for key in REST_PRICE_STREAMS.values()}
+        for index in range(3)
+    ]
+    tz = ZoneInfo("Europe/Amsterdam")
+    with patch.object(
+        energyzero_client._client,
+        "_request",
+        side_effect=[today, yesterday, today, tomorrow, today],
+    ) as request:
+        await energyzero_client.get_gas_prices(date(2025, 12, 17), local_tz=tz)
+        repeated = await energyzero_client.get_gas_prices(
+            date(2025, 12, 17), price_type=PriceType.MARKET_WITH_VAT, local_tz=tz
+        )
+        following = await energyzero_client.get_gas_prices(
+            date(2025, 12, 18), price_type=PriceType.MARKET_WITH_VAT, local_tz=tz
+        )
+
+    assert [call.kwargs["params"]["date"] for call in request.await_args_list] == [
+        "17-12-2025",
+        "16-12-2025",
+        "17-12-2025",
+        "18-12-2025",
+        "17-12-2025",
+    ]
+    assert repeated.price_at_time(datetime(2025, 12, 17, tzinfo=tz)) == float(
+        yesterday["base_with_vat"][0]["price"]["value"]
+    )
+    assert following.price_at_time(datetime(2025, 12, 18, tzinfo=tz)) == float(
+        today["base_with_vat"][0]["price"]["value"]
+    )

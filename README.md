@@ -106,8 +106,9 @@ You can retrieve both electricity and gas pricing data using this package. With 
 - The API may return a wider window. The client retains complete price blocks
   overlapping the requested local calendar day, preserving their validity ranges.
   If gas prices start after local midnight, the client requests the previous
-  day once to include the price still valid at midnight. If that lookup fails
-  or has no matching block, the earlier hours remain unknown.
+  day to include the price still valid at midnight. Each client caches one
+  successful previous-day response. It always refreshes the requested date
+  and retries missing previous-day prices on the next call.
 
 **GraphQL (optional)**
 - `APIBackend.GRAPHQL` — GraphQL endpoint with multi-day ranges and extended metadata (`TimeRange`, averages).
